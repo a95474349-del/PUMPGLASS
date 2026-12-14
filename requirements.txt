@@ -1,4 +1,3 @@
 numpy
 aiohttp
-# ccxt ya lo tienes en tu bot
-# pytest   (solo para correr tests/)
+ccxt

@@ -13,16 +13,15 @@ en 4 puntos. No incluye el bot base (no estaba en los archivos recibidos).
 | `elite_layers.py` | Orquestador: llama a tu `analyze()` y aplica las 3 capas |
 | `elite_report.py` | Texto HTML para Telegram + reporte `/heatmap` |
 | `elite_config.py` | Lectura de `.env` (flags y umbrales) |
-| `integration/` | Fragmentos para pegar en tu bot (imports, LABELS, wrapper, mensaje, comando) |
-| `tests/` | 15 tests (`python -m pytest tests`) |
+| `INTEGRAR.md` | Cambios a pegar en tu bot |
 | `.env.example` | Variables a añadir a tu `.env` |
 
 ## Instalación
 
-1. Copia los `.py` de la raíz (no `tests/` ni `integration/`) a la carpeta de tu bot.
-2. `pip install numpy aiohttp`
+1. Copia los `.py` a la carpeta de tu bot.
+2. `pip install -r requirements.txt`
 3. Añade el contenido de `.env.example` a tu `.env`.
-4. Sigue `integration/1`, `2` y `3` en orden.
+4. Sigue `INTEGRAR.md`.
 
 Para desactivar una capa: `ENABLE_..._=false` en el `.env`; esa capa pasa a ser neutra.
 
