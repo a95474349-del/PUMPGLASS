@@ -30,6 +30,26 @@ def ema(x, n):
     return out
 
 
+def adx(h, l, c, n=14):
+    """ADX de Wilder: fuerza de la tendencia (por debajo de ~20 el mercado está lateral)."""
+    up, dn = h[1:] - h[:-1], l[:-1] - l[1:]
+    pdm = np.where((up > dn) & (up > 0), up, 0.0)
+    mdm = np.where((dn > up) & (dn > 0), dn, 0.0)
+    tr = np.maximum(h[1:] - l[1:], np.maximum(abs(h[1:] - c[:-1]), abs(l[1:] - c[:-1])))
+    if len(tr) < 2 * n:
+        return 0.0
+    def wilder(x):
+        out = np.empty(len(x) - n + 1)
+        out[0] = x[:n].sum()
+        for i in range(1, len(out)):
+            out[i] = out[i - 1] - out[i - 1] / n + x[n - 1 + i]
+        return out
+    atr_w = wilder(tr)
+    pdi, mdi = 100 * wilder(pdm) / atr_w, 100 * wilder(mdm) / atr_w
+    dx = 100 * abs(pdi - mdi) / np.maximum(pdi + mdi, 1e-12)
+    return float(dx[-n:].mean())
+
+
 def analyze(exchange_name, symbol, base, raw_candles, tick_size, funding, regime, sl_buffer_mult=1.0):
     c = np.array(raw_candles, dtype=float)
     if len(c) < MIN_CANDLES:
@@ -47,6 +67,10 @@ def analyze(exchange_name, symbol, base, raw_candles, tick_size, funding, regime
     elif e50[-1] < e200[-1] and close[-2] >= e20[-2] and price < e20[-1] and price < o[-1] and rel_vol >= 1:
         side, d, sl = "short", -1, float(h[-10:].max() + 0.2 * atr)
     else:
+        return None
+
+    # Filtros de calidad: tendencia con fuerza, EMA50 inclinada a favor y precio no estirado
+    if adx(h, l, close) < 20 or (e50[-1] - e50[-6]) * d <= 0 or abs(price - e50[-1]) / e50[-1] > 0.06:
         return None
 
     risk = abs(price - sl)

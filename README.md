@@ -52,4 +52,4 @@ Para desactivar una capa: `ENABLE_..._=false` en el `.env`; esa capa pasa a ser 
 
 ## Señales (main.py + signals.py)
 
-Velas cerradas de 1h: tendencia EMA50/EMA200, cruce de vuelta de la EMA20 y volumen. Sin backtest. Comandos: /heatmap, /estado, /escanear.
+Velas cerradas de 1h: tendencia EMA50/EMA200, cruce de vuelta de la EMA20 y volumen. Sin backtest. Comandos: /heatmap, /estado, /escanear, /resultados. Guarda el estado en DATA_FILE (en Railway, monta un Volume en /data para que sobreviva a los reinicios).

@@ -10,6 +10,7 @@ import ccxt.async_support as ccxt
 
 from elite_layers import analyze_with_elite_layers
 from elite_report import liquidation_heatmap_report
+import tracker
 from signals import analyze, build_msg, describe
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -24,7 +25,8 @@ HOUR_MS = 3_600_000
 
 SYMBOLS = []
 status = {"scan": "todavía ninguno", "ok": 0, "sent": 0, "found": 0, "pairs": {}}
-sent_keys = set()
+STATE = tracker.load()
+sent_keys = set(STATE["sent"])
 
 
 async def retry(fn, *args, tries=3, **kwargs):
@@ -74,7 +76,7 @@ async def scan_one(client, symbol, sem):
                 return None
             status["pairs"][symbol] = describe(raw)
             status["ok"] += 1
-            key = (symbol, raw[-1][0])
+            key = f"{symbol}|{raw[-1][0]}"
             if key in sent_keys:
                 return None
             try:
@@ -89,6 +91,31 @@ async def scan_one(client, symbol, sem):
             return None
 
 
+async def check_one(session, client, sig, sem):
+    async with sem:
+        try:
+            candles = await retry(client.fetch_ohlcv, sig["symbol"], "1h", since=sig["ts"], limit=100)
+            outcome = tracker.evaluate(sig, candles)
+        except Exception as e:
+            print(f"Seguimiento {sig['symbol']}: {type(e).__name__}", flush=True)
+            return
+        if not outcome:
+            return
+        STATE["open"].remove(sig)
+        STATE["closed"].append({**sig, "outcome": outcome})
+        txt = {"TP1": "✅ TP1 alcanzado (+1.5R)", "SL": "❌ SL tocado (-1R)",
+               "EXP": "⌛ Expirada tras 48h sin TP1 ni SL"}[outcome]
+        try:
+            await telegram(session, "sendMessage", chat_id=CHAT_ID,
+                           text=f"{txt}\n{sig['base']}/USDT {sig['side'].upper()} · entrada {sig['entry']:g}")
+        except Exception as e:
+            print(f"Envío fallido: {type(e).__name__}", flush=True)
+
+
+async def update_open(session, client, sem):
+    await asyncio.gather(*(check_one(session, client, s, sem) for s in list(STATE["open"])))
+
+
 async def scan(session, client):
     global SYMBOLS
     if not SYMBOLS:
@@ -96,16 +123,22 @@ async def scan(session, client):
     status.update(ok=0, pairs={})
     sem = asyncio.Semaphore(CONCURRENCY)
     results = await asyncio.gather(*(scan_one(client, s, sem) for s in SYMBOLS))
-    found = sorted((r for r in results if r), key=lambda r: -r[1].rel_vol)
+    await update_open(session, client, sem)
+    # Orden: volumen relativo (tope 3) + un poco del ajuste de las capas élite
+    found = sorted((r for r in results if r), key=lambda r: -(min(r[1].rel_vol, 3) + r[1].score / 4))
     status["found"] = len(found)
-    for key, cand in found[:MAX_SIGNALS]:   # los de mayor volumen relativo primero
+    for key, cand in found[:MAX_SIGNALS]:
         try:
             await telegram(session, "sendMessage", chat_id=CHAT_ID,
                            text=build_msg(cand, EXCHANGE), parse_mode="HTML")
             sent_keys.add(key)
+            STATE["sent"].append(key)
+            symbol, ts = key.rsplit("|", 1)
+            tracker.add(STATE, cand, symbol, int(ts))
             status["sent"] += 1
         except Exception as e:
             print(f"Envío fallido: {type(e).__name__}", flush=True)
+    tracker.save(STATE)
     status["scan"] = time.strftime("%H:%M UTC", time.gmtime())
     print(f"Escaneo: {status['ok']}/{len(SYMBOLS)} pares, {len(found)} señales, "
           f"{status['sent']} enviadas desde el arranque", flush=True)
@@ -150,6 +183,9 @@ async def handle(session, update, client):
         await telegram(session, "sendMessage", chat_id=CHAT_ID, text="🔎 Escaneando…")
         await scan(session, client)
         await telegram(session, "sendMessage", chat_id=CHAT_ID, text=estado_text())
+    elif cmd == "/resultados":
+        await telegram(session, "sendMessage", chat_id=CHAT_ID,
+                       text=tracker.summary(STATE["closed"]) + f"\nAbiertas ahora: {len(STATE['open'])}")
     elif cmd == "/heatmap":
         if not SYMBOLS:
             SYMBOLS.extend(await load_symbols(client))
@@ -165,7 +201,7 @@ async def main():
     offset = 0
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as session:
-            print(f"Bot en marcha ({EXCHANGE}). Señales activas; comandos /heatmap, /estado y /escanear.",
+            print(f"Bot en marcha ({EXCHANGE}). Señales activas; comandos /heatmap, /estado, /escanear y /resultados.",
                   flush=True)
             scanner = asyncio.create_task(scan_loop(session, client))
             while True:
