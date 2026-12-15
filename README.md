@@ -49,3 +49,7 @@ Para desactivar una capa: `ENABLE_..._=false` en el `.env`; esa capa pasa a ser 
 - El "heatmap" es una estimación por swing points, no datos reales de liquidaciones (como los de Coinglass).
 - Supuestos sobre tu bot: `candidate.side` es `"long"`/`"short"`, `candidate.score` es numérico y `candidate.features`
   es un `set` (o lista). `analyze()` puede ser síncrona o async.
+
+## Señales (main.py + signals.py)
+
+Velas cerradas de 1h: tendencia EMA50/EMA200, cruce de vuelta de la EMA20 y volumen. Sin backtest. Comandos: /heatmap, /estado, /escanear.
